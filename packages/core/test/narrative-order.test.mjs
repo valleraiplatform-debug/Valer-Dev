@@ -43,3 +43,30 @@ test('sortClipsByNarrativeOrder não muta o array de origem', () => {
   sortClipsByNarrativeOrder(origem);
   assert.deepEqual(origem, copia);
 });
+
+test('a história (storyIndex) precede a cena na ordem narrativa', () => {
+  const a = { clipId: 'a', storyIndex: 1, sceneIndex: 5, narrativePosition: 1 };
+  const b = { clipId: 'b', storyIndex: 2, sceneIndex: 1, narrativePosition: 1 };
+  assert.ok(compareNarrativeOrder(a, b) < 0);
+  assert.ok(compareNarrativeOrder(b, a) > 0);
+});
+
+test('dentro da mesma história, a cena decide; dentro da cena, a posição', () => {
+  const lista = [
+    { clipId: 'z', storyIndex: 1, sceneIndex: 2, narrativePosition: 1 },
+    { clipId: 'y', storyIndex: 1, sceneIndex: 1, narrativePosition: 2 },
+    { clipId: 'x', storyIndex: 1, sceneIndex: 1, narrativePosition: 1 },
+    { clipId: 'w', storyIndex: 2, sceneIndex: 1, narrativePosition: 9 },
+  ];
+  assert.deepEqual(
+    sortClipsByNarrativeOrder(lista).map((c) => c.clipId),
+    ['x', 'y', 'z', 'w'],
+  );
+});
+
+test('sem storyIndex, o comportamento mantém-se (retrocompatível)', () => {
+  const a = { clipId: 'a', sceneIndex: 1, narrativePosition: 2 };
+  const b = { clipId: 'b', sceneIndex: 1, narrativePosition: 1 };
+  assert.ok(compareNarrativeOrder(a, b) > 0);
+  assert.ok(compareNarrativeOrder(b, a) < 0);
+});

@@ -1,5 +1,77 @@
 export { prisma } from './client.js';
-export { listClipsInNarrativeOrder, nextClipNumber } from './clips.js';
 
-export { ClipStatus, Prisma } from '@prisma/client';
-export type { Clip, ClipAttempt, Scene } from '@prisma/client';
+// Hierarquia de produção: Project → Story → Characters / Scenes → Clips.
+export { createProject, getProject, listProjects } from './projects.js';
+export {
+  createStory,
+  getStory,
+  listStories,
+  addCharacterToStory,
+  removeCharacterFromStory,
+  listStoryCharacters,
+} from './stories.js';
+export {
+  createCharacter,
+  getCharacter,
+  listCharacters,
+  registerCharacterBaseImage,
+} from './characters.js';
+export { createScene, getScene, listScenes } from './scenes.js';
+export {
+  createClip,
+  getClip,
+  listClipsByScene,
+  listClipsInNarrativeOrder,
+  nextClipNumber,
+  attachCharacterToClip,
+  detachCharacterFromClip,
+  listClipCharacters,
+} from './clips.js';
+
+// Ciclo de vida da geração.
+export { transitionClipStatus } from './clipLifecycle.js';
+export {
+  startClipAttempt,
+  finishClipAttempt,
+  getClipAttemptByJobId,
+  listClipAttempts,
+} from './attempts.js';
+
+// Assets no storage (assetKeys + metadados; ficheiros nunca na DB).
+export {
+  registerClipAsset,
+  retireAsset,
+  listCharacterBaseImages,
+  listClipAssets,
+  type ClipAssetKind,
+} from './assets.js';
+
+// Referências visuais dos clips (regra de imagens-base).
+export {
+  resolveClipReferenceSet,
+  toAttemptReferenceInputs,
+  recordAttemptReferences,
+  type ClipReferenceSet,
+  type AttemptReferenceInput,
+} from './clipReferences.js';
+
+// Tipos/valores do cliente Prisma gerado.
+export {
+  ClipStatus,
+  ClipAttemptTrigger,
+  AssetKind,
+  AssetReferenceType,
+  Prisma,
+} from '@prisma/client';
+export type {
+  Project,
+  Story,
+  StoryCharacter,
+  Character,
+  Scene,
+  Clip,
+  ClipCharacter,
+  ClipAttempt,
+  ClipAttemptReference,
+  Asset,
+} from '@prisma/client';

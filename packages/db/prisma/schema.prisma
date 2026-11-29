@@ -1,5 +1,7 @@
-// Prisma 6 — PostgreSQL (Fase 0).
-// Os models representam a arquitetura aprovada; a lógica de domínio chega na Fase 1.
+// Prisma 6 — PostgreSQL (Fase 1).
+// Hierarquia de produção: Project → Story → Characters / Scenes → Clips.
+// REGRA CENTRAL — imagens: os ficheiros vivem no storage (MinIO/S3); a base de
+// dados guarda apenas assetKeys e metadados (model Asset).
 
 generator client {
   provider = "prisma-client-js"
@@ -10,20 +12,90 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// Cena — unidade narrativa que agrupa clips.
-model Scene {
-  id String @id @default(cuid())
+/// Projeto — topo da hierarquia de produção.
+model Project {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  stories     Story[]
+  characters  Character[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
 
-  /// Número sequencial da cena na história (1, 2, 3…).
-  /// Primeiro critério da ordem narrativa.
-  index Int @unique
+/// História — agrupa cenas e utiliza personagens do próprio projeto.
+model Story {
+  id        String  @id @default(cuid())
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId String
 
-  title String
+  /// Ordem da história dentro do projeto (1, 2, 3…), atribuída na criação.
+  index     Int
 
-  clips Clip[]
+  title     String
+  synopsis  String?
+
+  characters StoryCharacter[]
+  scenes     Scene[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  /// Sequencial único dentro do projeto.
+  @@unique([projectId, index])
+}
+
+/// Personagem — pertence a um Project e pode ser utilizado por várias Stories.
+model Character {
+  id        String  @id @default(cuid())
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId String
+
+  /// Ficha do personagem.
+  name        String
+  description String?
+
+  /// Imagem-base oficial (referência visual) — assetKey no storage, metadados
+  /// na DB. Substituir a imagem-base nunca modifica tentativas anteriores:
+  /// os snapshots guardam a chave exata usada (ClipAttemptReference).
+  baseImageAssetId String?  @unique
+  baseImage        Asset?   @relation("CharacterBaseImage", fields: [baseImageAssetId], references: [id], onDelete: SetNull)
+
+  /// Histórico de imagens-base do personagem (as substituições antigas mantêm-se).
+  baseImageAssets Asset[] @relation("CharacterBaseAssets")
+
+  stories     StoryCharacter[]
+  appearances ClipCharacter[]
+  attemptRefs ClipAttemptReference[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+/// Utilização de personagens por história (m:n explícita, sem presumir presenças).
+model StoryCharacter {
+  storyId     String
+  story       Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, characterId])
+  @@index([characterId])
+}
+
+/// Aparições EXPLÍCITAS de personagens num clip (regra central do Valer-Dev).
+/// Nada presume que os personagens da história aparecem em todos os clips:
+/// cada presença é registada aqui, voluntariamente.
+model ClipCharacter {
+  clipId      String
+  clip        Clip      @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@id([clipId, characterId])
+  @@index([characterId])
 }
 
 /// Estado de geração de um clip (ciclo de vida).
@@ -33,6 +105,27 @@ enum ClipStatus {
   GENERATING
   GENERATED
   FAILED
+}
+
+/// Cena — unidade narrativa que agrupa clips dentro de uma história.
+model Scene {
+  id      String @id @default(cuid())
+  story   Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  storyId String
+
+  /// Número sequencial da cena na história (1, 2, 3…).
+  /// Primeiro critério da ordem narrativa — único por história.
+  index   Int
+
+  title   String
+
+  clips   Clip[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Sequencial único dentro da história.
+  @@unique([storyId, index])
 }
 
 /// Clip — unidade de conteúdo gerado dentro de uma cena.
@@ -45,7 +138,11 @@ model Clip {
   /// Posição narrativa do clip dentro da cena.
   /// REGRA DE OURO: base única da ordenação narrativa — independente do
   /// momento em que a geração termina. Nunca ordenar por datas ou estado.
+  /// Estratégia append-only: atribuído uma única vez, na criação transacional.
   narrativePosition Int
+
+  /// Prompt/descrição de geração — guardado individualmente em cada clip.
+  prompt String
 
   /// Estado atual da geração.
   status ClipStatus @default(PENDING)
@@ -53,8 +150,14 @@ model Clip {
   scene   Scene  @relation(fields: [sceneId], references: [id], onDelete: Cascade)
   sceneId String
 
+  /// Personagens que aparecem EXPLICITAMENTE neste clip (regra central).
+  characters ClipCharacter[]
+
   /// Histórico de tentativas de geração (1, 2, 3… por clip).
   attempts ClipAttempt[]
+
+  /// Assets ligados ao clip (derivados, frames aprovados, vídeo gerado).
+  assets Asset[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -63,6 +166,77 @@ model Clip {
   @@unique([sceneId, number])
   /// Posição narrativa única dentro da cena.
   @@unique([sceneId, narrativePosition])
+}
+
+/// Tipos de asset guardados no storage (ficheiros nunca na base de dados).
+enum AssetKind {
+  /// Imagem-base oficial de personagem (referência visual oficial).
+  CHARACTER_BASE
+  /// Imagem derivada específica de um clip (identidade, roupas, cenário,
+  /// iluminação, posições e continuidade cinematográfica preservados).
+  CLIP_DERIVED
+  /// Frame aprovado de um clip — usado como referência do clip seguinte.
+  CLIP_APPROVED_FRAME
+  /// Vídeo produzido por uma tentativa de geração.
+  GENERATED_VIDEO
+}
+
+/// Tipos de referência registados no snapshot de cada tentativa.
+enum AssetReferenceType {
+  /// Imagem-base oficial de um personagem presente no clip.
+  CHARACTER_BASE
+  /// Último frame aprovado do clip imediatamente anterior na mesma Story.
+  PREVIOUS_CLIP_FRAME
+  /// Imagem derivada específica do próprio clip.
+  CLIP_DERIVED
+}
+
+/// Asset no storage (MinIO/S3) — a DB guarda assetKey + metadados, nunca bytes.
+model Asset {
+  id       String    @id @default(cuid())
+
+  /// Chave do objeto no storage. Persistente e estável.
+  assetKey String    @unique
+  kind     AssetKind
+  contentType String?
+  sizeBytes   Int?
+
+  /// Metadados livres (dimensões, origem, notas de continuidade…).
+  metadata Json?
+
+  /// Soft delete — asset retirado do uso. O registo NUNCA é apagado e a
+  /// assetKey permanece reservada (única, nunca reutilizada); os snapshots
+  /// das tentativas anteriores mantêm-se intactos.
+  deletedAt DateTime?
+
+  /// Preenchido quando kind = CHARACTER_BASE (histórico de imagens-base).
+  /// RESTRICT: um Character com assets nunca é apagado por cascata silenciosa.
+  characterId String?
+  character   Character? @relation("CharacterBaseAssets", fields: [characterId], references: [id], onDelete: Restrict)
+
+  /// Preenchido quando o asset pertence a um clip (derivado/frame/vídeo).
+  clipId String?
+  clip   Clip?      @relation(fields: [clipId], references: [id], onDelete: Cascade)
+
+  /// Snapshots de tentativas que usaram este asset.
+  usedInRefs ClipAttemptReference[]
+
+  /// Personagens para os quais este asset é a imagem-base oficial (1:1 via
+  /// Character.baseImageAssetId, único).
+  officialBaseImageFor Character[] @relation("CharacterBaseImage")
+
+  createdAt DateTime @default(now())
+
+  @@index([kind])
+  @@index([characterId])
+  @@index([clipId])
+}
+
+/// Origem da tentativa: pedido explícito do utilizador ou re-enfileiramento
+/// automático do sistema (BullMQ).
+enum ClipAttemptTrigger {
+  USER
+  AUTO_RETRY
 }
 
 /// Tentativa de geração de um clip — histórico completo, imutável.
@@ -75,6 +249,12 @@ model ClipAttempt {
   /// Número da tentativa para o clip (1 = primeira).
   attempt Int
 
+  /// Origem da tentativa — distingue pedido do utilizador de retry automático.
+  trigger ClipAttemptTrigger @default(USER)
+
+  /// ID do job BullMQ — dedupe de retries internos (mesmo job = mesma tentativa).
+  bullmqJobId String? @unique
+
   /// Estado em que a tentativa terminou (null = ainda em curso).
   status ClipStatus?
 
@@ -84,6 +264,37 @@ model ClipAttempt {
   startedAt  DateTime  @default(now())
   finishedAt DateTime?
 
+  /// Snapshot imutável das referências visuais usadas nesta tentativa.
+  references ClipAttemptReference[]
+
   @@unique([clipId, attempt])
   @@index([clipId, startedAt])
+}
+
+/// Snapshot append-only das referências usadas por uma tentativa de geração.
+/// Uma regeneração cria novas linhas — nunca modifica as das tentativas anteriores.
+model ClipAttemptReference {
+  id String @id @default(cuid())
+
+  attempt   ClipAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  attemptId String
+
+  type  AssetReferenceType
+  /// RESTRICT: o histórico de referências é imutável — apagar um Asset
+  /// usado em snapshots é bloqueado pela FK, nunca em cascata.
+  asset Asset              @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  assetId String
+
+  /// Chave EXATA do asset usada na tentativa — imutável mesmo que o asset
+  /// mude de estado ou a imagem-base seja substituída mais tarde.
+  assetKeySnapshot String
+
+  /// Preenchido quando type = CHARACTER_BASE (personagem referenciado).
+  characterId String?
+  character   Character? @relation(fields: [characterId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@unique([attemptId, type, characterId, assetId])
+  @@index([attemptId])
 }
