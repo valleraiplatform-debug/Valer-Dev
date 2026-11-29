@@ -1,0 +1,13 @@
+# Workspaces do monorepo Valer-Dev.
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# Configuração pnpm (v12): scripts de build de dependências permitidos.
+# (O campo "pnpm" no package.json já não é lido pelo pnpm 12.)
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  esbuild: true
+  msgpackr-extract: true
+  prisma: true

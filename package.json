@@ -1,0 +1,22 @@
+{
+  "name": "valer-dev",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Valer-Dev — monorepo (pnpm workspaces + TypeScript)",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.16.1",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @valer/db db:generate",
+    "db:validate": "pnpm --filter @valer/db db:validate",
+    "db:push": "pnpm --filter @valer/db db:push",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  }
+}

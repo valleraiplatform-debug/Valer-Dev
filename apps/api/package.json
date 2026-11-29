@@ -1,0 +1,30 @@
+{
+  "name": "@valer/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "API HTTP (Node 24 + TypeScript) — produtor das filas BullMQ",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file=../../.env src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@valer/core": "workspace:*",
+    "@valer/db": "workspace:*",
+    "bullmq": "^6.7.10",
+    "ioredis": "^6.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3"
+  }
+}

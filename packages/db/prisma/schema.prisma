@@ -1,0 +1,89 @@
+// Prisma 6 — PostgreSQL (Fase 0).
+// Os models representam a arquitetura aprovada; a lógica de domínio chega na Fase 1.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Cena — unidade narrativa que agrupa clips.
+model Scene {
+  id String @id @default(cuid())
+
+  /// Número sequencial da cena na história (1, 2, 3…).
+  /// Primeiro critério da ordem narrativa.
+  index Int @unique
+
+  title String
+
+  clips Clip[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Estado de geração de um clip (ciclo de vida).
+enum ClipStatus {
+  PENDING
+  QUEUED
+  GENERATING
+  GENERATED
+  FAILED
+}
+
+/// Clip — unidade de conteúdo gerado dentro de uma cena.
+model Clip {
+  id String @id @default(cuid())
+
+  /// Número sequencial do clip dentro da cena (1, 2, 3…), atribuído na criação.
+  number Int
+
+  /// Posição narrativa do clip dentro da cena.
+  /// REGRA DE OURO: base única da ordenação narrativa — independente do
+  /// momento em que a geração termina. Nunca ordenar por datas ou estado.
+  narrativePosition Int
+
+  /// Estado atual da geração.
+  status ClipStatus @default(PENDING)
+
+  scene   Scene  @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  sceneId String
+
+  /// Histórico de tentativas de geração (1, 2, 3… por clip).
+  attempts ClipAttempt[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Sequencial único dentro da cena.
+  @@unique([sceneId, number])
+  /// Posição narrativa única dentro da cena.
+  @@unique([sceneId, narrativePosition])
+}
+
+/// Tentativa de geração de um clip — histórico completo, imutável.
+model ClipAttempt {
+  id String @id @default(cuid())
+
+  clip   Clip  @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  clipId String
+
+  /// Número da tentativa para o clip (1 = primeira).
+  attempt Int
+
+  /// Estado em que a tentativa terminou (null = ainda em curso).
+  status ClipStatus?
+
+  /// Erro devolvido pelo provider, se a tentativa falhou.
+  error String?
+
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@unique([clipId, attempt])
+  @@index([clipId, startedAt])
+}
