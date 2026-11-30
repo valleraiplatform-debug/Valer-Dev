@@ -29,7 +29,12 @@ export {
 } from './clips.js';
 
 // Ciclo de vida da geração.
-export { transitionClipStatus } from './clipLifecycle.js';
+export {
+  transitionClipStatus,
+  queueClipForGeneration,
+  clipGenerationJobId,
+  type QueuedClip,
+} from './clipLifecycle.js';
 export {
   startClipAttempt,
   finishClipAttempt,
@@ -61,6 +66,7 @@ export {
   ClipAttemptTrigger,
   AssetKind,
   AssetReferenceType,
+  OutboxStatus,
   Prisma,
 } from '@prisma/client';
 export type {
@@ -74,4 +80,5 @@ export type {
   ClipAttempt,
   ClipAttemptReference,
   Asset,
+  GenerationOutbox,
 } from '@prisma/client';

@@ -298,3 +298,44 @@ model ClipAttemptReference {
   @@unique([attemptId, type, characterId, assetId])
   @@index([attemptId])
 }
+
+/// Estado de um evento no outbox de publicação (Transactional Outbox).
+enum OutboxStatus {
+  /// Commit PostgreSQL feito; publicação em BullMQ pendente.
+  PENDING
+  /// Job aceite pela BullMQ (dedupe por jobId estável).
+  PUBLISHED
+  /// Desistiu após o máximo de tentativas — re-arrancável por operação
+  /// (requeueFailedOutbox). Nunca representa geração concluída.
+  FAILED
+}
+
+/// Outbox transacional — evento de publicação persistido na MESMA transação
+/// PostgreSQL que prepara a geração (Clip → QUEUED + tentativa). A publicação
+/// em Redis/BullMQ é um passo POSTERIOR e separado (não há transação
+/// distribuída): um commit sem publicação fica PENDING e é recuperável pelo
+/// dispatcher ou pelo reinício da API. Repetições de publicação não criam
+/// jobs duplicados (dedupe por jobId + updates condicionais).
+/// Sem FK para Clip: é infraestrutura de entrega e não pode ser apagada em
+/// cascata por operações de domínio.
+model GenerationOutbox {
+  id        String       @id @default(cuid())
+
+  /// ID estável do job BullMQ ("clipId|attempt") — dedupe de publicação.
+  jobId     String       @unique
+  clipId    String
+  attempt   Int
+
+  /// Snapshot do ClipGenerationJobData no momento do commit — a publicação
+  /// usa estes dados, mesmo que o clip mude de estado entretanto.
+  payload   Json
+
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  lastError   String?
+  createdAt   DateTime     @default(now())
+  publishedAt DateTime?
+  updatedAt   DateTime     @updatedAt
+
+  @@index([status, createdAt])
+}

@@ -18,3 +18,10 @@ export function getClipGenerationQueue(): Queue<ClipGenerationJobData> {
   });
   return queue;
 }
+
+/** Fecha a fila (shutdown gracioso). */
+export async function closeClipGenerationQueue(): Promise<void> {
+  if (!queue) return;
+  await queue.close();
+  queue = undefined;
+}

@@ -1,33 +1,38 @@
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { APP_NAME } from '@valer/core';
-import { prisma } from '@valer/db';
 import { PORT } from './config.js';
+import { Router } from './http.js';
+import { registerHealthRoutes } from './routes/health.js';
+import { registerProjectRoutes } from './routes/projects.js';
+import { registerStoryRoutes } from './routes/stories.js';
+import { registerCharacterRoutes } from './routes/characters.js';
+import { registerSceneRoutes } from './routes/scenes.js';
+import { registerClipRoutes } from './routes/clips.js';
 
-/** Verifica a ligação à base de dados (não deve derrubar a API). */
-async function dbStatus(): Promise<'up' | 'down'> {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    return 'up';
-  } catch {
-    return 'down';
-  }
+/** Regista todas as rotas da API no router interno. */
+function buildRouter(): Router {
+  const router = new Router();
+  registerHealthRoutes(router);
+  registerProjectRoutes(router);
+  registerStoryRoutes(router);
+  registerCharacterRoutes(router);
+  registerSceneRoutes(router);
+  registerClipRoutes(router);
+  return router;
 }
 
-export function startApiServer(port = PORT) {
-  const server = createServer(async (req, res) => {
-    if (req.method === 'GET' && req.url?.startsWith('/health')) {
-      const db = await dbStatus();
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, service: 'api', db }));
-      return;
-    }
+/** Arranca o servidor HTTP da API (port 0 = porta efémera, usado nos testes). */
+export function startApiServer(port = PORT): Server {
+  const router = buildRouter();
 
-    res.writeHead(404, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: 'not found' }));
+  const server = createServer((req, res) => {
+    void router.handle(req, res);
   });
 
   server.listen(port, () => {
-    console.log(`${APP_NAME} · api a escutar em http://localhost:${port}`);
+    const address = server.address();
+    const bound = typeof address === 'object' && address ? address.port : port;
+    console.log(`${APP_NAME} · api a escutar em http://localhost:${bound}`);
   });
 
   return server;

@@ -8,7 +8,7 @@ import {
 /** Limpa todas as tabelas de domínio (CASCADE trata das dependências). */
 export async function resetDatabase() {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "ClipAttemptReference", "ClipAttempt", "ClipCharacter", ' +
+    'TRUNCATE "GenerationOutbox", "ClipAttemptReference", "ClipAttempt", "ClipCharacter", ' +
       '"StoryCharacter", "Asset", "Clip", "Scene", "Character", "Story", "Project" CASCADE',
   );
 }
